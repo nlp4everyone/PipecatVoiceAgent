@@ -76,7 +76,7 @@ Prompt mới phải đi cùng 3.2; thiếu processor tách thẻ thì TTS đọc
   "Độ lệch giữa mặt và giọng". `split_tags` (bộ tách dạng cả chuỗi) và
   `attach_expression_tags` thay thế nó.
 
-Kiểm thử: `tests/test_expression_tags.py`, 23 ca (bộ tách, kể cả cắt giữa từng
+Kiểm thử: `tests/test_expression_tags.py`, 26 ca (bộ tách, kể cả cắt giữa từng
 ký tự; `split_tags`; `attach_expression_tags` trên TTS giả và trên một
 `TTSService` thật qua `pipecat.tests.utils.run_test`). Chạy bằng
 `.venv/bin/python -m unittest discover -s tests`. Dùng `unittest` vì dự án chưa
@@ -100,16 +100,17 @@ Mỗi thẻ hợp lệ thành một tin RTVI `server-message`:
 Client nghe bằng `RTVIEvent.ServerMessage` và lọc `data.type === "avatar-expression"`.
 Hằng số `EXPRESSION_MESSAGE_TYPE` nằm trong `expression_tags.py`.
 
-**Vì sao không dùng `RTVIServerMessageFrame`:** đó là khung hệ thống, đi ngay lập
-tức, nên tin tới client lúc LLM vừa viết chữ, sớm hơn giọng nói vài trăm ms đến
-vài giây (TTS còn đang tạo âm thanh, câu trước còn đang phát). Thay vào đó gửi
-`OutputTransportMessageFrame`, một khung dữ liệu: `TTSService` đưa khung dữ liệu
-đi qua hàng đợi tuần tự cùng thứ tự với các đợt âm thanh, nên tin tới sau âm thanh
-câu trước và gần lúc câu sau bắt đầu phát. Đọc từ mã Pipecat 1.8.1
-(`services/tts_service.py`, nhánh `else` của `process_frame`), sau đó đã đo và
-thấy chỉ đúng với thẻ đầu (xem mục "Độ lệch giữa mặt và giọng").
+**Cách gửi (hiện tại, hướng A):** `attach_expression_tags(tts)` giữ thẻ trong chữ đi vào TTS. Khi TTS
+đẩy `AggregatedTextFrame` của một câu (đúng thứ tự với âm thanh, ngay trước âm thanh câu đó),
+bộ bọc `tts.push_frame` bỏ thẻ khỏi khung rồi đẩy tin RTVI ngay sau, nên mỗi tin đi cùng câu của nó.
+Chi tiết, số đo và các giới hạn ở mục "Độ lệch giữa mặt và giọng".
 
-Phần này là bản đầu và đã được thay bằng hướng A; độ lệch đã đo, xem mục "Độ lệch giữa mặt và giọng".
+**Các bản trước đã bỏ:**
+- `RTVIServerMessageFrame` là khung hệ thống, đi ngay lập tức, nên tin tới client lúc LLM vừa viết
+  chữ, sớm hơn giọng vài trăm ms đến vài giây.
+- `OutputTransportMessageFrame` đặt sau LLM, trước TTS (bản `ExpressionTagProcessor`): chỉ đúng với
+  thẻ đầu của lượt. Từ thẻ thứ hai, tin tới sai thứ tự vì mọi câu của một lượt dùng chung một audio
+  context và bộ gộp câu cần nhìn trước. Đã đo và xoá.
 
 ### 3.4 Client đặt biểu cảm
 
@@ -190,14 +191,60 @@ cả `neutral` mở hết cỡ và gần như luôn mở, nên hạ xuống 0.6;
 `neutral`. Chuyển cảnh `Surprised` lên 0.77 sau 0,5 s và về 0 sau ~0,75 s, mượt như các cảm xúc
 khác. Chưa thử với giọng thật.
 
+**LLM dự phòng, giả lập (2026-11-23).** Chưa có LLM dự phòng thật, nên gọi trực tiếp hai model Groq khác
+qua API, kịch bản 13 lượt như trên (system prompt mặc định, nhiệt độ 0.2, lịch sử đã bỏ thẻ, tách bằng
+`split_tags`), mỗi model một lần chạy:
+
+| Model | Lượt mở đầu bằng thẻ | Lượt không thẻ | Thẻ lọt vào lời nói | Thẻ dùng |
+|---|---|---|---|---|
+| `openai/gpt-oss-20b` | 13/13 | 0 | 0 | neutral 8, happy 4, sad 1, surprised 1 |
+| `qwen/qwen3.8-27b` | 5/13 | 8 | 0 | neutral 10, happy 1 |
+
+`gpt-oss-20b` tuân thủ tốt như model chính. `qwen3.8-27b` hay quên thẻ (8/13 lượt): không làm hỏng
+giọng vì không thẻ nào lọt ra lời nói, nhưng avatar giữ biểu cảm cũ nên gần như đơ. Chưa rõ nó quên
+do prompt hay do lịch sử không có thẻ. Kết luận: việc tuân thủ thẻ phụ thuộc model dự phòng được chọn;
+prompt dùng chung chưa đủ để đảm bảo. Nếu dùng model kiểu `qwen` làm dự phòng thì cần siết prompt và
+thử lại. Đây không phải chạy qua pipeline `LLMSwitcher` thật.
+
+**Nguyên nhân `qwen` quên thẻ, và cách sửa (2026-11-23).** `qwen3.8-27b` làm đúng ở lượt 1, rồi bỏ thẻ
+ngay khi lịch sử có câu trả lời không thẻ, tức là nó bắt chước lịch sử. Đã thử, mỗi cách một lần chạy:
+
+| Cách | Lượt mở đầu bằng thẻ |
+|---|---|
+| Prompt hiện tại, lịch sử bỏ thẻ | 5/13 |
+| + câu nhấn mạnh "câu nào cũng phải có thẻ, dù lịch sử không hiện thẻ" | 5/13 |
+| + bản ngắn hơn của câu trên | 4/13 |
+| Prompt hiện tại, **lịch sử giữ thẻ** (2 lần chạy) | 13/13, 13/13 |
+
+Siết prompt không có tác dụng nên không sửa `prompts.py`. Chỉ giữ thẻ trong lịch sử mới sửa được
+(thẻ vẫn bị bỏ khỏi lời nói và phụ đề, chỉ để lại ở phần LLM nhìn thấy). Hiện chưa làm: lịch sử do
+aggregator ghi từ `TTSTextFrame` đã bỏ thẻ, nên cần đổi chỗ bỏ thẻ ở `attach_expression_tags`. Model chính
+`gpt-oss-120b` chưa cần vì không bị ảnh hưởng. Chỉ nên làm nếu thực sự dùng model kiểu `qwen` làm
+LLM chính hoặc dự phòng.
+
+**Hội thoại dài hơn (2026-11-23).** Mô phỏng 36 lượt (vui, buồn, ngạc nhiên, thông tin, lời khuyên, một
+câu tiếng Anh), system prompt mặc định, nhiệt độ 0.2, lịch sử đã bỏ thẻ, tách bằng `split_tags`.
+Gọi API trực tiếp, mỗi dòng là một lần chạy:
+
+| Model | Lượt mở đầu bằng thẻ | Lượt không thẻ | Thẻ lọt vào lời nói | Mở đầu bằng thẻ theo 3 phần (12 lượt) | Thẻ dùng |
+|---|---|---|---|---|---|
+| `openai/gpt-oss-120b` lần 1 | 36/36 | 0 | 0 | 12 / 12 / 12 | neutral 41, happy 12, sad 5, surprised 1 |
+| `openai/gpt-oss-120b` lần 2 | 36/36 | 0 | 0 | 12 / 12 / 12 | neutral 49, happy 11, sad 5, surprised 2 |
+| `openai/gpt-oss-20b` | 36/36 | 0 | 0 | 12 / 12 / 12 | neutral 34, happy 12, sad 2 |
+
+Không thấy dấu hiệu LLM bỏ thẻ dần khi hội thoại dài ra, kể cả khi lịch sử không có thẻ. `thinking`
+không được dùng (đúng ý sau khi siết prompt) và `surprised` hiếm. Không có lượt nào lỗi sau các lần thử
+lại khi gặp 429. Giới hạn: mô phỏng qua API, hai model, 36 lượt, chưa phải hội thoại bằng giọng thật hay qua
+`LLMSwitcher`.
+
 **Chưa kiểm tra**
 - Độ lệch giữa lúc mặt đổi và lúc giọng nói phát: đã đo trên Linux Chrome, xem
   mục dưới. Lỗi thứ tự đã sửa bằng hướng A và nghe thử ổn trên iPhone; chưa đo số
   trên iPhone.
-- LLM dự phòng (chưa cấu hình trên máy này).
+- LLM dự phòng thật qua `LLMSwitcher` (chưa cấu hình trên máy này); mới thử giả lập bằng model khác, xem dưới.
 - Lúc đầu có lần người thử không thấy biểu cảm, sau đó thấy; chưa có log để biết
   nguyên nhân.
-- Hội thoại dài thật (mới mô phỏng bằng API).
+- Hội thoại dài thật bằng giọng (mới mô phỏng 36 lượt bằng API).
 
 ## Độ lệch giữa mặt và giọng (đo 2026-11-20)
 
@@ -275,7 +322,14 @@ hai lần chạy, một kịch bản; đánh giá "đúng lúc" trên iPhone là
 **Còn phải xem:**
 - Lịch sử hội thoại của LLM vẫn không có thẻ (như trước), vì `TTSTextFrame` bị bỏ
   thẻ; rủi ro "LLM bỏ thẻ ở lượt sau" vẫn chỉ được kiểm bằng mô phỏng.
-- Câu chỉ gồm thẻ (ví dụ `[happy]` rồi hết phản hồi): đã thử bằng test trên `TTSService` thật (2026-11-21). Không crash, tin biểu cảm vẫn tới, nhưng nhà cung cấp vẫn nhận chuỗi rỗng `""`; chưa thử với TTS thật nên chưa biết chúng có lỗi không. Đã thử chặn `run_tts` khi rỗng nhưng bỏ: Pipecat chờ ~3 s rồi báo `completed with no audio`, làm lượt bị treo.
+- Câu chỉ gồm thẻ (ví dụ `[happy]` rồi hết phản hồi): đã thử bằng test trên `TTSService` thật (2026-11-21). Không crash, tin biểu cảm vẫn tới, nhưng nhà cung cấp vẫn nhận chuỗi rỗng `""`.
+  **Thử với VieNeu thật (2026-11-23):** server trả HTTP 400 (`input: String should have at least 1 character`).
+  Chạy `VieNeuTTSService` thật qua `attach_expression_tags` với `[happy]` một mình: không crash, tin
+  biểu cảm vẫn tới, nhưng có hai `ErrorFrame` không gây tử vong (lỗi 400, rồi "completed with no audio" sau
+  ~3 s) và lượt bị kéo dài ~3 s. Câu thường (`[happy] Xin chào bạn.`): không lỗi. Thẻ ở cuối câu
+  (`[sad] Buồn quá. [happy]`): một lỗi 400 và thêm ~3 s. Chuỗi chỉ có dấu cách thì server trả 200 và không
+  có âm thanh. Chưa đo trong cuộc gọi thật: chưa biết `ErrorFrame` có tới client qua RTVI không, và
+  3 s đó có làm chậm lượt kế tiếp không. Gặp khi LLM kết thúc bằng một thẻ lẻ, ít khi xảy ra. Đã thử chặn `run_tts` khi rỗng nhưng bỏ: Pipecat chờ ~3 s rồi báo `completed with no audio`, làm lượt bị treo.
 - Bọc `tts.push_frame` ở mức đối tượng phụ thuộc việc Pipecat gọi `self.push_frame`.
   Quyết định giữ cách này thay vì lớp con (5 nhà cung cấp TTS ở `factory.py`, mỗi
   nhà một lớp là quá nhiều); thay vào đó `AttachToRealTTSTest` chạy trên một
