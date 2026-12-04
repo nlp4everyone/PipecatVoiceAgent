@@ -27,9 +27,8 @@ import {
   EXPRESSION_TAGS,
   EXPRESSIONS,
   type ExpressionTag,
-  MOUTH_JOY_OVERLAP,
-  MOUTH_SORROW_OVERLAP,
 } from "./use-avatar-state";
+import { createMouthBlend } from "./mouth-parts";
 import { applyArmPose, AVATAR_URL, frameUpperBody, prepareVrm } from "./vrm-frame";
 
 declare global {
@@ -62,7 +61,7 @@ function shots(): Record<string, Shot> {
 }
 
 /** Dựng tư thế tĩnh cho một ảnh, giống `Avatar` trong avatar-stage nhưng không có chuyển động. */
-function applyShot(vrm: VRM, shot: Shot, look: Object3D, cam: { y: number; z: number }) {
+function applyShot(vrm: VRM, blendMouth: () => number, shot: Shot, look: Object3D, cam: { y: number; z: number }) {
   const pose = { ...AVATAR_POSES.speaking, ...EXPRESSIONS[shot.expression] };
   const h = vrm.humanoid;
   const em = vrm.expressionManager;
@@ -78,11 +77,7 @@ function applyShot(vrm: VRM, shot: Shot, look: Object3D, cam: { y: number; z: nu
   if (em) {
     for (const n of ALL_EXPRESSIONS) em.setValue(n, 0);
     for (const n of EMOTION_EXPRESSIONS) em.setValue(n, pose.emotion[n] ?? 0);
-    const openScale = MathUtils.clamp(
-      1 - MOUTH_JOY_OVERLAP * (em.getValue("happy") ?? 0) + MOUTH_SORROW_OVERLAP * (em.getValue("sad") ?? 0),
-      0.3,
-      1.8,
-    );
+    const openScale = blendMouth();
     em.setValue("aa", MathUtils.clamp(shot.open * openScale, 0, 1));
     if (shot.blink) em.setValue("blink", 1);
   }
@@ -112,6 +107,7 @@ async function capture(onProgress: (done: number, total: number) => void) {
   const gltf = await loader.loadAsync(AVATAR_URL);
   const vrm = gltf.userData.vrm as VRM;
   prepareVrm(gltf, vrm);
+  const blendMouth = createMouthBlend(gltf, vrm);
   const look = new Object3D();
   if (vrm.lookAt && vrm.expressionManager) {
     const range = () => new VRMLookAtRangeMap(30, 1);
@@ -126,11 +122,11 @@ async function capture(onProgress: (done: number, total: number) => void) {
   let done = 0;
   // Dựng một ảnh bỏ đi trước để spring bones (váy, tóc) rời bind pose; không thì ảnh đầu tiên bị váy nâng lệch.
   const first = list[ALL_SPRITES[0]];
-  if (first) applyShot(vrm, first, look, cam);
+  if (first) applyShot(vrm, blendMouth, first, look, cam);
   for (const name of ALL_SPRITES) {
     const shot = list[name];
     if (!shot) throw new Error(`thiếu cấu hình chụp cho ${name}`);
-    applyShot(vrm, shot, look, cam);
+    applyShot(vrm, blendMouth, shot, look, cam);
     renderer.render(scene, camera);
     result[name] = await new Promise<string>((resolve, reject) => {
       renderer.domElement.toBlob(
