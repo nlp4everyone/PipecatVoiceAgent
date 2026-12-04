@@ -130,7 +130,9 @@ Chi tiết, số đo và các giới hạn ở mục "Độ lệch giữa mặt 
   đầu, nhìn lên như trạng thái suy nghĩ; `neutral` → mặt trung tính, thay cho
   nụ cười nhẹ nền của trạng thái nói.
 - Các giá trị biên độ chỉnh qua `/?avatar-expression` và cuộc gọi thật.
-- **Cảm xúc và lip-sync tranh nhau vùng miệng.** Đo trên file model: `joy` làm
+- **Cảm xúc và lip-sync tranh nhau vùng miệng.** *(Ghi chép cũ: số đo dưới đây là của
+  `Mocking_Spit_Strawberry`, không đúng cho `AvatarSample_E`; các hằng số `MOUTH_*_OVERLAP` đã bị thay,
+  xem mục "Sửa phần miệng của cảm xúc (2026-12-04)".)* Đo trên file model: `joy` làm
   dịch 824/826 đỉnh thuộc vùng miệng của `a/i/u/e/o` (mức dịch trung bình 0.055,
   gần bằng miệng "a" 0.063, cùng chiều, cos +0.67); `sorrow` dịch 807/826 đỉnh,
   mạnh hơn (0.098) và ngược chiều (cos −0.50). Hai thứ cộng dồn nên bản đầu
@@ -183,7 +185,7 @@ hình, 6 câu, chưa thử LLM dự phòng. Phía avatar (2026-11-21, ảnh tĩn
 headless trên `/?avatar-expression`): **lỗi thật**. `avatar-stage` gọi `setValue("surprised")`
 nhưng model chỉ có nhóm tên `Surprised` (S hoa), nên biểu cảm này không bao giờ có tác dụng, avatar
 chỉ ngẩng đầu và cười nhẹ, gần như `neutral`. Đã sửa bằng bảng `EXPRESSION_NAME` trong
-`avatar-stage.tsx`; sau sửa miệng tròn mở, khác rõ `neutral` và `happy`. Mắt vẫn không mở to
+`avatar-stage.tsx` (nay ở `use-avatar-state.ts`); sau sửa miệng tròn mở, khác rõ `neutral` và `happy`. Mắt vẫn không mở to
 (morph mắt/mày riêng của VRoid chỉ dịch 3-6 mm). Thêm `MOUTH_SURPRISED_OVERLAP = 0.5` để giảm
 độ mở miệng nói khi đang ngạc nhiên; hệ số này đoán bằng mắt, chưa đo như `joy`/`sorrow`.
 Thử với miệng giả (`/?avatar-expression&mouth=sim`, ảnh tĩnh): ở `Surprised` 0.8 miệng mở lớn hơn
@@ -386,3 +388,53 @@ thể là một token riêng trong khi câu của nó chưa tới.
 - Chế độ TOKEN (Cartesia) chưa thử với TTS thật.
 - Bộ lọc được gắn bằng thuộc tính riêng `tts._text_filters`; `AttachToRealTTSTest` sẽ fail nếu Pipecat đổi
   đường này.
+
+## Sửa phần miệng của cảm xúc (2026-12-04)
+
+**Lỗi:** hai hệ số bù `MOUTH_JOY_OVERLAP = 0.6` và `MOUTH_SORROW_OVERLAP = 0.8` được thêm ở `94d0eb8`
+(2026-10-31), khi model mặc định còn là `Mocking_Spit_Strawberry`, và không được đo lại khi đổi sang
+`AvatarSample_E`. Số đỉnh 826 ghi ở mục 3.4 khớp file Mocking Spit.
+
+Đo lại trên file `.vrm` (độ hở môi theo chiều dọc, 1,00 = miệng "a" mở hết):
+
+| Morph trên `AvatarSample_E` | Độ hở môi | Code cũ giả định |
+|---|---|---|
+| `joy` | +1,52 | mở thêm 0,6 |
+| `sorrow` | +0,58 | khép bớt 0,8 (ngược chiều) |
+| `surprised` | +1,41 | 0,5, đoán bằng mắt |
+| `fun` | −0,01 | không dùng |
+
+Nên `happy` và `surprised` há miệng cả khi bot im, và với `sad` code còn tăng độ mở miệng nói.
+
+**Cách sửa** (`80a5d70`, `components/avatar/mouth-parts.ts`): model VRoid tách morph `Fcl_BRW_*`, `Fcl_EYE_*`,
+`Fcl_MTH_*`, còn expression bind `Fcl_ALL_*` (trong vùng miệng, `ALL` bằng đúng `MTH`, sai lệch 0 mm). Phần
+`MTH` được trừ bớt bằng trọng số âm, mắt và mày giữ nguyên cường độ:
+
+| Cảm xúc | Phần miệng giữ lại (`keep`) | Ghi chú |
+|---|---|---|
+| `happy` | 0,25 | Phần đã trừ bù bằng `Fcl_MTH_Fun` (cười khép) |
+| `sad` | 0,5 | |
+| `Surprised` | 0,5 | Thử 0,3 thì gần giống `neutral` |
+
+Miệng nói nhân thêm `1 − 0,8 × độ hở còn lại`, kẹp 0,5–1. Các giá trị `keep` và 0,8 chỉnh bằng mắt trên ảnh.
+Model không tách morph như vậy vẫn dùng cách co giãn cũ cho `happy` và `sad` (hệ số của Mocking Spit); hệ số
+cũ cho `surprised` đã bỏ. Chưa chạy thử model khác.
+
+Độ hở môi ước tính khi đang nói (cộng tuyến tính từ số đo trên; phần giọng lấy trung vị 0,47 của 12 đoạn
+VieNeu, xem `phase-2.md`):
+
+| | Thẻ `neutral` | Không thẻ | `happy` | `sad` | `surprised` |
+|---|---|---|---|---|---|
+| Trước | 0,47 | 0,78 | 1,09 | 0,90 | 1,49 |
+| Sau | 0,47 | 0,53 | 0,59 | 0,55 | 0,80 |
+
+**Sprite** (`3f8b42a`): `sprite-capture.tsx` gọi `surprised` chữ thường nên ảnh sprite không có biểu cảm
+này. `EXPRESSION_NAME` nay ở `use-avatar-state.ts` và dùng chung. Chụp lại 16 ảnh: 9 ảnh `happy`, `sad`,
+`surprised` đổi; 7 ảnh `neutral`, `thinking`, `blink` giống từng byte.
+
+**Kiểm tra:** `tsc -b` và build qua. So ảnh trước và sau trên Chrome headless (trang `/?avatar-expression`, bậc
+nhẹ, mức miệng ghim tạm ở 0 và 0,47) và so 16 sprite. Gọi thử bản build qua địa chỉ Tailscale từ máy này
+(gửi chữ, bậc sprite và nhẹ): bot trả lời, trang không báo lỗi.
+
+**Chưa kiểm tra:** chuyển động khi gọi bằng mic thật; iPhone. `surprised` có thể quá nhẹ vì mắt model gần như
+không mở to; muốn rõ hơn thì tăng `keep` của `Surprised`, rồi chụp lại sprite.

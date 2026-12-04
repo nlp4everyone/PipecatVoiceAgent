@@ -735,3 +735,10 @@ VRoidプロジェクト), kiểm tra ngày 2026-11-03.
   pháp lý thì nên mở URL kiểm lại.
 - Chưa kiểm tra: `AvatarSample_D`, `chibi03`, `Mocking_Spit_Strawberry` (đây là model
   mặc định của code khi không đặt `VITE_AVATAR_URL`).
+
+## Sprite: chụp lại và số đo ngưỡng miệng (2026-12-04)
+
+- 9 ảnh `happy`, `sad`, `surprised` được chụp lại sau khi sửa phần miệng của cảm xúc và lỗi tên `Surprised`
+  (`3f8b42a`; chi tiết ở `phase-3.md`). Chưa xem trong cuộc gọi bằng mic thật.
+- Mô phỏng trên 12 đoạn giọng VieNeu (`phase-2.md`): ảnh `wide` chiếm khoảng 89% số khung, nên `WIDE_ON/OFF`
+  (0,35/0,28) nhiều khả năng quá thấp. Chưa chỉnh.

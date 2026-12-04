@@ -24,6 +24,7 @@ apps/web/src/components/
     vrm-frame.ts                khung camera, tư thế tay (4.7)
     arm-pose.ts                 `ArmPose`, `REST_ARM`, `ARM_RAD`, không import three (xem mục 1.4 bên dưới)
     use-avatar-lipsync.ts       lip-sync (phase 2)
+    mouth-parts.ts              bớt phần miệng của cảm xúc khi cộng với lip-sync (phase 3)
     avatar-test.tsx, expression-test.tsx, pose-test.tsx, sprite-capture.tsx   trang thử và chụp sprite
 ```
 

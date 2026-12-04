@@ -111,3 +111,26 @@ t, c, ng, nh thì không. Chữ viết gần với âm đọc nên từ chữ ra
 
 Mức trung bình: chữ chọn hình (a, i, u, e, o), biên độ thật quyết định lúc mở
 và mức mở. Mốc theo từ không cho biết nguyên âm nằm ở đâu trong từ.
+
+## Đo lip-sync bằng số (2026-12-04)
+
+**Cách đo:** 12 đoạn giọng VieNeu ("Mai Anh") phát qua WebAudio vào đúng `createVisualizerAnalyser` và
+`mouthTargets` trong Chrome headless trên Linux; làm mượt tính lại bằng cùng công thức `damp`. Độ trễ lấy từ
+tương quan chéo giữa độ mở miệng và biên độ file. **Không qua WebRTC, chưa tính độ trễ loa hay tai nghe.**
+
+| 30 khung/giây | `ATTACK/RELEASE` 35/12 (đang dùng) | 20/7 |
+|---|---|---|
+| Độ trễ miệng so với tiếng, trung vị (nhỏ nhất – lớn nhất) | 70 ms (50–110) | 80 ms (50–310) |
+| Tương quan với biên độ, trung vị | 0,50 | 0,45 |
+| Khép miệng (< 0,08) ở quãng nghỉ ≥ 250 ms | 4/5 | 1/5 |
+| Số lần đổi chiều mỗi giây | 3,7 | 1,7 |
+
+Ở 20 khung/giây: độ trễ trung vị 60 ms (35/12) và 110 ms (20/7), lớn nhất 350 ms ở cả hai; khép ở quãng nghỉ
+2/5 và 0/5.
+
+- **Giữ 35/12:** 20/7 êm hơn nhưng hay không kịp khép miệng. Mẫu quãng nghỉ nhỏ (5).
+- **Miệng ít biên độ:** tổng viseme trung vị khoảng 0,60, trần `MAX_OPEN` 0,7; 66% khung có tiếng đạt từ 0,55.
+  Nâng `FULL_LEVEL` có thể cho nhiều biên độ hơn (chưa thử).
+- **Sprite:** mô phỏng ngưỡng hiện tại ở 20 khung/giây, ảnh `closed/small/wide` chiếm 4% / 7% / 89% số khung,
+  đổi ảnh 1,4 lần/giây. `WIDE_ON = 0.35` nhiều khả năng quá thấp. Chưa chỉnh.
+- Biểu cảm cộng dồn với miệng nói đã sửa riêng, xem `phase-3.md`, mục "Sửa phần miệng của cảm xúc".
