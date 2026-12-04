@@ -86,6 +86,9 @@ export const AVATAR_POSES: Record<OrbState, AvatarPose> = {
   speaking: { ...BASE, sway: 0.03, talk: deg(8), nod: { amp: 0.025, hz: 0.6 }, emotion: { happy: 0.25 } },
 };
 
+/** VRM 0.x không có preset `surprised`; model mặc định khai báo nó thành nhóm tuỳ chỉnh tên "Surprised". */
+export const EXPRESSION_NAME: Partial<Record<keyof AvatarPose["emotion"], string>> = { surprised: "Surprised" };
+
 /** Thẻ biểu cảm bot gửi qua RTVI (`avatar-expression`); khớp `EXPRESSION_TAGS` ở backend. */
 export const EXPRESSION_TAGS = ["neutral", "happy", "sad", "surprised", "thinking"] as const;
 export type ExpressionTag = (typeof EXPRESSION_TAGS)[number];

@@ -24,6 +24,7 @@ import {
 } from "./sprites";
 import {
   AVATAR_POSES,
+  EXPRESSION_NAME,
   EXPRESSION_TAGS,
   EXPRESSIONS,
   type ExpressionTag,
@@ -41,7 +42,10 @@ declare global {
 }
 
 const EMOTION_EXPRESSIONS = ["happy", "relaxed", "sad", "surprised"] as const;
-const ALL_EXPRESSIONS = [...EMOTION_EXPRESSIONS, "aa", "ih", "ou", "ee", "oh", "blink"] as const;
+const ALL_EXPRESSIONS = [
+  ...EMOTION_EXPRESSIONS.map((n) => EXPRESSION_NAME[n] ?? n),
+  "aa", "ih", "ou", "ee", "oh", "blink",
+];
 
 interface Shot {
   expression: ExpressionTag;
@@ -76,7 +80,7 @@ function applyShot(vrm: VRM, blendMouth: () => number, shot: Shot, look: Object3
 
   if (em) {
     for (const n of ALL_EXPRESSIONS) em.setValue(n, 0);
-    for (const n of EMOTION_EXPRESSIONS) em.setValue(n, pose.emotion[n] ?? 0);
+    for (const n of EMOTION_EXPRESSIONS) em.setValue(EXPRESSION_NAME[n] ?? n, pose.emotion[n] ?? 0);
     const openScale = blendMouth();
     em.setValue("aa", MathUtils.clamp(shot.open * openScale, 0, 1));
     if (shot.blink) em.setValue("blink", 1);

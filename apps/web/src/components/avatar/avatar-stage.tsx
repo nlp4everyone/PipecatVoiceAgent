@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { useAvatarLipsync, VISEMES } from "./use-avatar-lipsync";
 import { fpsOverride, outlineOverride, TIERS, type TierConfig, useTier } from "./quality";
 import { createMouthBlend } from "./mouth-parts";
-import { type ExpressionTag, useAvatarPose } from "./use-avatar-state";
+import { EXPRESSION_NAME, type ExpressionTag, useAvatarPose } from "./use-avatar-state";
 import { applyArmPose, type ArmPose, AVATAR_URL, dampArm, frameUpperBody, prepareVrm, REST_ARM, SHOULDER_BREATH_GAIN, setupLookAt } from "./vrm-frame";
 
 // Expression cảm xúc do avatar-stage tự điều khiển; miệng do `useAvatarLipsync`.
@@ -26,8 +26,6 @@ const TALK_DAMP = 3.5;
 /** Con trỏ đứng yên quá ngần này (giây) thì avatar thôi nhìn theo và quay về nhìn giữa. */
 const POINTER_IDLE_S = 2;
 const EMOTIONS = ["happy", "relaxed", "sad", "surprised"] as const;
-/** VRM 0.x không có preset `surprised`; model mặc định khai báo nó thành nhóm tuỳ chỉnh tên "Surprised". */
-const EXPRESSION_NAME: Partial<Record<(typeof EMOTIONS)[number], string>> = { surprised: "Surprised" };
 interface AvatarStageProps {
   state: OrbState;
   /** Mic tắt: avatar chậm lại, mặt trung tính. */
