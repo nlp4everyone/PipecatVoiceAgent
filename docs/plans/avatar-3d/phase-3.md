@@ -76,7 +76,7 @@ Prompt mới phải đi cùng 3.2; thiếu processor tách thẻ thì TTS đọc
   "Độ lệch giữa mặt và giọng". `split_tags` (bộ tách dạng cả chuỗi) và
   `attach_expression_tags` thay thế nó.
 
-Kiểm thử: `tests/test_expression_tags.py`, 26 ca (bộ tách, kể cả cắt giữa từng
+Kiểm thử: `tests/test_expression_tags.py`, 28 ca (bộ tách, kể cả cắt giữa từng
 ký tự; `split_tags`; `attach_expression_tags` trên TTS giả và trên một
 `TTSService` thật qua `pipecat.tests.utils.run_test`). Chạy bằng
 `.venv/bin/python -m unittest discover -s tests`. Dùng `unittest` vì dự án chưa
@@ -237,7 +237,7 @@ không được dùng (đúng ý sau khi siết prompt) và `surprised` hiếm. 
 lại khi gặp 429. Giới hạn: mô phỏng qua API, hai model, 36 lượt, chưa phải hội thoại bằng giọng thật hay qua
 `LLMSwitcher`.
 
-**Chưa kiểm tra**
+**Chưa kiểm tra** (cập nhật một phần ở mục "Gọi bot thật tự động (2026-12-04)")
 - Độ lệch giữa lúc mặt đổi và lúc giọng nói phát: đã đo trên Linux Chrome, xem
   mục dưới. Lỗi thứ tự đã sửa bằng hướng A và nghe thử ổn trên iPhone; chưa đo số
   trên iPhone.
@@ -322,14 +322,8 @@ hai lần chạy, một kịch bản; đánh giá "đúng lúc" trên iPhone là
 **Còn phải xem:**
 - Lịch sử hội thoại của LLM vẫn không có thẻ (như trước), vì `TTSTextFrame` bị bỏ
   thẻ; rủi ro "LLM bỏ thẻ ở lượt sau" vẫn chỉ được kiểm bằng mô phỏng.
-- Câu chỉ gồm thẻ (ví dụ `[happy]` rồi hết phản hồi): đã thử bằng test trên `TTSService` thật (2026-11-21). Không crash, tin biểu cảm vẫn tới, nhưng nhà cung cấp vẫn nhận chuỗi rỗng `""`.
-  **Thử với VieNeu thật (2026-11-23):** server trả HTTP 400 (`input: String should have at least 1 character`).
-  Chạy `VieNeuTTSService` thật qua `attach_expression_tags` với `[happy]` một mình: không crash, tin
-  biểu cảm vẫn tới, nhưng có hai `ErrorFrame` không gây tử vong (lỗi 400, rồi "completed with no audio" sau
-  ~3 s) và lượt bị kéo dài ~3 s. Câu thường (`[happy] Xin chào bạn.`): không lỗi. Thẻ ở cuối câu
-  (`[sad] Buồn quá. [happy]`): một lỗi 400 và thêm ~3 s. Chuỗi chỉ có dấu cách thì server trả 200 và không
-  có âm thanh. Chưa đo trong cuộc gọi thật: chưa biết `ErrorFrame` có tới client qua RTVI không, và
-  3 s đó có làm chậm lượt kế tiếp không. Gặp khi LLM kết thúc bằng một thẻ lẻ, ít khi xảy ra. Đã thử chặn `run_tts` khi rỗng nhưng bỏ: Pipecat chờ ~3 s rồi báo `completed with no audio`, làm lượt bị treo.
+- Câu chỉ gồm thẻ (`[happy]` một mình, hoặc thẻ lẻ sau câu cuối): từng gây lỗi, **đã sửa
+  (2026-12-04)**, xem mục "Sửa lỗi thẻ lẻ".
 - Bọc `tts.push_frame` ở mức đối tượng phụ thuộc việc Pipecat gọi `self.push_frame`.
   Quyết định giữ cách này thay vì lớp con (5 nhà cung cấp TTS ở `factory.py`, mỗi
   nhà một lớp là quá nhiều); thay vào đó `AttachToRealTTSTest` chạy trên một
@@ -340,3 +334,55 @@ hai lần chạy, một kịch bản; đánh giá "đúng lúc" trên iPhone là
 
 Hướng B (mỗi câu một audio context) và C (chỉ giữ thẻ đầu) không còn cần thiết.
 Kịch bản đo nằm ở scratchpad (`run.mjs`, `pad.wav`), không trong repo.
+
+## Gọi bot thật tự động (2026-12-04)
+
+**Cách đo:** bot và web chạy từ mã nguồn trên máy (cổng 7860, 5173), Chrome headless trên Linux, bậc nhẹ.
+`getUserMedia` được thay bằng luồng WebAudio phát giọng người dùng do VieNeu tạo (giọng "Mai Anh"); tin RTVI
+được ghi lại từ data channel. STT, TTS tự host; LLM là Groq theo cấu hình mặc định. Một lần chạy, chạy
+trước khi sửa lỗi thẻ lẻ. Kịch bản nằm ở scratchpad của phiên, không trong repo.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| 12 lượt bằng giọng qua STT → LLM → TTS | 12/12 có phản hồi; lời chào và 12 câu trả lời đều mở đầu bằng thẻ |
+| `surprised` | 3/3 câu gây ngạc nhiên. Hai ảnh chụp đã xem: miệng mở tròn |
+| Thẻ trong phụ đề | Không thấy ngoặc vuông trong 69 tin `bot-output` / `bot-tts-text` |
+| Thẻ đầu của lượt | Tới trước `bot-started-speaking` khoảng 0,3 s |
+| Thẻ thứ hai (2 lượt có) | Tới 3,3 s và 2,3 s sau `bot-started-speaking`, tức rải theo câu |
+
+Giới hạn: người dùng là giọng tổng hợp; ảnh tĩnh không đánh giá được độ tự nhiên khi chuyển động; chưa phải
+iPhone; chưa phải LLM dự phòng hay TTS khác.
+
+Ghi nhận thêm:
+- `bot-llm-text` và `bot-transcription` vẫn chứa thẻ (đó là chữ thô của LLM). Không thấy `apps/web` hay
+  `apps/mobile` dùng hai sự kiện này; client mới nếu dùng thì phải tự bỏ thẻ.
+- Container `voice-agent` đang chạy trên máy được tạo ngày 2026-10-11 và không có `expression_tags.py`;
+  muốn dùng bản đó thì phải build lại (`make up`).
+
+## Sửa lỗi thẻ lẻ (2026-12-04)
+
+**Lỗi:** chữ chỉ gồm thẻ vẫn được gửi sang TTS dưới dạng chuỗi rỗng. Tái hiện trong cuộc gọi thật (gửi chữ
+qua RTVI `send-text`, ép LLM chỉ trả `[happy]`): VieNeu trả HTTP 400, sau khoảng 3 s thêm lỗi
+`completed with no audio`; client nhận cả hai tin `error` (`fatal: false`), bot im lặng.
+
+**Cách sửa:** `attach_expression_tags` gắn thêm bộ lọc `_SkipTagOnlyText` vào TTS. Bộ lọc chữ chạy **trước
+khi** Pipecat mở audio context, và kết quả rỗng thì câu bị bỏ qua ngay. Lần thử chặn ở `run_tts` trước đây
+bị treo vì lúc đó context đã mở. Thẻ không kèm chữ nào cũng **không gửi tin biểu cảm**: nó không có câu để
+đi cùng, và gửi ngay có thể đổi mặt khi câu trước còn đang phát. Ở chế độ TOKEN bộ lọc không bỏ gì, vì thẻ có
+thể là một token riêng trong khi câu của nó chưa tới.
+
+**Kiểm tra:**
+- 28 test qua, gồm trên `TTSService` thật: thẻ lẻ không gọi `run_tts`, không có `TTSStartedFrame`, `ErrorFrame`
+  hay tin biểu cảm, xong dưới 2 s.
+- `VieNeuTTSService` thật: `[happy]` không lỗi, không audio (0,06 s); `[sad] Buồn quá. [happy]` chỉ nói
+  "Buồn quá.", chỉ gửi `sad`, không lỗi.
+- Cuộc gọi thật (gửi chữ qua RTVI): hai lượt LLM chỉ trả `[happy]` bị bỏ qua, không có tin `error`, các lượt
+  sau trả lời bình thường.
+
+**Còn lại:**
+- Lượt chỉ có thẻ thì bot vẫn im lặng và không có câu trả lời nào được ghi vào lịch sử. Trong lần thử, lượt
+  sau LLM thấy hai tin người dùng liền nhau và lại trả `[happy]`; câu ép là tình huống nhân tạo, chưa biết
+  có xảy ra trong hội thoại thường không.
+- Chế độ TOKEN (Cartesia) chưa thử với TTS thật.
+- Bộ lọc được gắn bằng thuộc tính riêng `tts._text_filters`; `AttachToRealTTSTest` sẽ fail nếu Pipecat đổi
+  đường này.
