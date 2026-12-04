@@ -20,6 +20,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.tts_service import TTSService
+from pipecat.utils.text.base_text_filter import BaseTextFilter
 
 from voice_agent.config.prompts import EXPRESSION_TAGS
 
@@ -123,6 +124,28 @@ def split_tags(text: str) -> tuple[str, list[str]]:
     return clean, [s.name for s in segments if isinstance(s, Tag)]
 
 
+class _SkipTagOnlyText(BaseTextFilter):
+    """Blank out text that holds nothing but tags, so TTS skips it entirely.
+
+    Text filters run before TTS opens an audio context, and a blank result ends
+    the sentence there. Any later and the provider is asked to say "" (VieNeu
+    answers HTTP 400) or Pipecat waits seconds for audio that never comes. Such
+    a tag has no sentence to go with, so no message is sent for it either.
+
+    In token streaming a tag may be a token of its own while its sentence is
+    still to come, so nothing is dropped there.
+    """
+
+    def __init__(self, tts: TTSService):
+        self._tts = tts
+
+    async def filter(self, text: str) -> str:
+        if self._tts._is_streaming_tokens or split_tags(text)[0].strip():
+            return text
+        logger.debug(f"Nothing to speak besides tags, skipped: {text!r}")
+        return ""
+
+
 def attach_expression_tags(tts: TTSService) -> None:
     """Tell the client about each tag at the moment its sentence starts playing.
 
@@ -134,7 +157,11 @@ def attach_expression_tags(tts: TTSService) -> None:
     turn in one audio context, so a message queued ahead of the audio is released
     only when the whole turn has played.
 
-    Two edits to ``tts``, both instance-level:
+    A tag with no words around it (a reply of just "[happy]", or one trailing the
+    last sentence) is dropped: see ``_SkipTagOnlyText``.
+
+    Three edits to ``tts``, all instance-level:
+    * a text filter, run last, skips text that is only tags;
     * a text transformer removes the tags from the text sent for synthesis;
     * ``push_frame`` is wrapped to strip tags from the frames TTS pushes
       (subtitles, assistant context) and to send the message.
@@ -143,6 +170,8 @@ def attach_expression_tags(tts: TTSService) -> None:
     async def strip(text: str, _aggregation_type) -> str:
         return split_tags(text)[0]
 
+    # No public way to add a filter after construction.
+    tts._text_filters = [*tts._text_filters, _SkipTagOnlyText(tts)]
     tts.add_text_transformer(strip, "*")
     push = tts.push_frame
 

@@ -1,12 +1,15 @@
+import time
 import unittest
 
 from pipecat.frames.frames import (
     AggregatedTextFrame,
+    ErrorFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
     OutputTransportMessageFrame,
     TTSAudioRawFrame,
+    TTSStartedFrame,
     TTSTextFrame,
 )
 from pipecat.services.tts_service import TTSService
@@ -120,9 +123,12 @@ class SplitTagsTest(unittest.TestCase):
 
 
 class FakeTTS:
-    """Just the two methods ``attach_expression_tags`` touches."""
+    """Just the members ``attach_expression_tags`` touches."""
+
+    _is_streaming_tokens = False
 
     def __init__(self):
+        self._text_filters = []
         self.pushed = []
         self.transforms = []
 
@@ -156,6 +162,21 @@ class AttachExpressionTagsTest(unittest.IsolatedAsyncioTestCase):
         attach_expression_tags(tts)
         await tts.push_frame(self._spoken(TTSTextFrame, "[sad] Một."))
         self.assertEqual(sequence(tts.pushed), ["Một."])
+
+    async def test_filter_blanks_only_tag_only_text(self):
+        tts = FakeTTS()
+        attach_expression_tags(tts)
+        skip = tts._text_filters[-1].filter
+        self.assertEqual(await skip("[happy]"), "")
+        self.assertEqual(await skip(" [sad] [excited] "), "")
+        self.assertEqual(await skip("[sad] Một."), "[sad] Một.")
+        self.assertEqual(await skip("[1]"), "[1]")
+
+    async def test_filter_keeps_lone_tag_token_when_streaming_tokens(self):
+        tts = FakeTTS()
+        tts._is_streaming_tokens = True
+        attach_expression_tags(tts)
+        self.assertEqual(await tts._text_filters[-1].filter("[happy]"), "[happy]")
 
     async def test_unspoken_frame_is_untouched(self):
         tts = FakeTTS()
@@ -223,30 +244,33 @@ class AttachToRealTTSTest(unittest.IsolatedAsyncioTestCase):
         down, _ = await run_test(tts, frames_to_send=frames)
         return tts, down
 
-    async def test_tag_only_response_does_not_crash_or_speak_tag(self):
-        tts, down = await self._run("[happy]")
-        self.assertEqual(" ".join(tts.spoken).count("["), 0)
-        # The provider is still asked to say "" (skipping it makes Pipecat wait ~3 s
-        # for audio that never comes); the message must still go out.
-        self.assertEqual([t for t in tts.spoken if t.strip()], [])
-        self.assertEqual(
-            [f.message["data"]["expression"] for f in down if isinstance(f, OutputTransportMessageFrame)],
-            ["happy"],
-        )
+    def _messages(self, down) -> list[str]:
+        return [
+            f.message["data"]["expression"]
+            for f in down
+            if isinstance(f, OutputTransportMessageFrame)
+        ]
 
-    async def test_tag_then_nothing_split_across_chunks(self):
-        tts, down = await self._run("[ha", "ppy]")
-        self.assertEqual(" ".join(tts.spoken).count("["), 0)
-        self.assertEqual([t for t in tts.spoken if t.strip()], [])
+    async def _assert_silent(self, *texts: str):
+        started = time.monotonic()
+        tts, down = await self._run(*texts)
+        self.assertEqual(tts.spoken, [])
+        self.assertEqual(self._messages(down), [])
+        self.assertFalse([f for f in down if isinstance(f, (TTSStartedFrame, ErrorFrame))])
+        # Pipecat waits ~3 s on an audio context that never gets audio.
+        self.assertLess(time.monotonic() - started, 2)
 
-    async def test_trailing_tag_after_a_sentence(self):
+    async def test_tag_only_response_never_reaches_the_provider(self):
+        await self._assert_silent("[happy]")
+
+    async def test_tag_only_response_split_across_chunks(self):
+        await self._assert_silent("[ha", "ppy]")
+
+    async def test_trailing_tag_after_a_sentence_is_dropped(self):
         tts, down = await self._run("[happy] Chào bạn. ", "[sad]")
-        self.assertEqual(" ".join(tts.spoken).count("["), 0)
-        self.assertEqual([t for t in tts.spoken if t.strip()], ["Chào bạn."])
-        self.assertEqual(
-            [f.message["data"]["expression"] for f in down if isinstance(f, OutputTransportMessageFrame)],
-            ["happy", "sad"],
-        )
+        self.assertEqual([t.strip() for t in tts.spoken], ["Chào bạn."])
+        self.assertEqual(self._messages(down), ["happy"])
+        self.assertEqual(len([f for f in down if isinstance(f, TTSStartedFrame)]), 1)
 
 
 if __name__ == "__main__":
